@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PromptPulse</title>
+<style>
+  :root {
+    --bg: #f4f6fb; --card: #ffffff; --text: #1d2433; --muted: #6b7587;
+    --line: #e3e7ef; --accent: #4f46e5; --ok: #16a34a; --warn: #d97706; --bad: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { background: var(--accent); color: #fff; padding: 18px 24px; }
+  header h1 { margin: 0; font-size: 1.4rem; }
+  header p { margin: 4px 0 0; opacity: .85; font-size: .9rem; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; display: grid; gap: 20px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  h2 { margin: 0 0 12px; font-size: 1.1rem; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .quota { border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .quota h3 { margin: 0 0 2px; font-size: 1rem; }
+  .quota small { color: var(--muted); }
+  .bar { height: 10px; background: var(--line); border-radius: 6px; overflow: hidden; margin: 10px 0 6px; }
+  .bar > div { height: 100%; border-radius: 6px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: .78rem; color: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  .scroll { overflow-x: auto; }
+  form { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); align-items: end; }
+  label { display: grid; gap: 4px; font-size: .82rem; color: var(--muted); }
+  input, select, textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--line);
+                            border-radius: 8px; background: #fff; color: var(--text); }
+  button { font: inherit; padding: 9px 16px; border: 0; border-radius: 8px; background: var(--accent);
+           color: #fff; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: wait; }
+  .msg { margin-top: 10px; font-size: .9rem; }
+  .msg.ok { color: var(--ok); } .msg.err { color: var(--bad); }
+  .two { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  #chat-log { height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px;
+              padding: 10px; background: #fafbfe; display: flex; flex-direction: column; gap: 8px; }
+  .bubble { max-width: 82%; padding: 8px 12px; border-radius: 12px; white-space: pre-wrap; line-height: 1.4; }
+  .bubble.user { align-self: flex-end; background: var(--accent); color: #fff; }
+  .bubble.ai { align-self: flex-start; background: #e9ecf7; }
+  .chat-controls { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; align-items: end; }
+  .chat-send { display: flex; gap: 8px; }
+  .chat-send input { flex: 1; }
+  .hint { color: var(--muted); font-size: .82rem; margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PromptPulse</h1>
+  <p>Suivi de la consommation de tokens IA - NovaStack</p>
+</header>
+
+<main>
+  <section>
+    <h2>Quotas du mois</h2>
+    <div id="quotas" class="grid">Chargement...</div>
+  </section>
+
+  <section>
+    <h2>Enregistrer une utilisation</h2>
+    <form id="usage-form">
+      <label>Ingenieur <select id="f-engineer" required></select></label>
+      <label>Modele IA <select id="f-model" required></select></label>
+      <label>Tokens d'entree <input id="f-in" type="number" value="1000" required></label>
+      <label>Tokens de sortie <input id="f-out" type="number" value="500" required></label>
+      <label>Objet <input id="f-purpose" type="text" value="Test" required></label>
+      <button id="f-btn" type="submit">Enregistrer</button>
+    </form>
+    <div id="f-msg" class="msg"></div>
+  </section>
+
+  <div class="two">
+    <section>
+      <h2>Ingenieurs</h2>
+      <div class="scroll"><table id="t-engineers"></table></div>
+    </section>
+    <section>
+      <h2>Modeles IA</h2>
+      <div class="scroll"><table id="t-models"></table></div>
+    </section>
+  </div>
+
+  <section>
+    <h2>Historique d'utilisation</h2>
+    <div class="scroll"><table id="t-usages"></table></div>
+  </section>
+
+  <section>
+    <h2>Assistant PromptPulse</h2>
+    <div class="chat-controls">
+      <label>Conversation (memoire)
+        <input id="c-id" type="text" value="">
+      </label>
+      <label>Mode
+        <select id="c-mode">
+          <option value="ask">Reponse complete (POST /api/ai/ask)</option>
+          <option value="stream">Streaming SSE (GET /api/ai/stream)</option>
+        </select>
+      </label>
+      <button id="c-new" type="button">Nouvelle conversation</button>
+    </div>
+    <div id="chat-log"></div>
+    <form class="chat-send" id="chat-form" style="display:flex;margin-top:10px">
+      <input id="c-input" type="text" placeholder="Ex: How many tokens has Nour Ben Salem used this month?" required>
+      <button id="c-btn" type="submit">Envoyer</button>
+    </form>
+    <div class="hint">Le modele fonctionne mieux en anglais. Gardez le meme identifiant de conversation pour tester la memoire. Cliquez sur "Nouvelle conversation" si le modele repond n'importe quoi.</div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => Number(n).toLocaleString('fr-FR');
+const FALLBACK = "Le modele n'a pas appele l'outil. Cliquez sur \"Nouvelle conversation\" puis demandez : How many tokens has Nour Ben Salem used this month?";
+
+function statusColor(s) {
+  if (s === 'Quota reached') return 'var(--bad)';
+  if (s === 'Near limit') return 'var(--warn)';
+  return 'var(--ok)';
+}
+
+async function getJson(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(url + ' -> ' + r.status);
+  return r.json();
+}
+
+function fillTable(el, headers, rows) {
+  el.innerHTML = '';
+  const thead = el.createTHead().insertRow();
+  headers.forEach(h => { const th = document.createElement('th'); th.textContent = h; thead.appendChild(th); });
+  const tbody = el.createTBody();
+  rows.forEach(r => {
+    const tr = tbody.insertRow();
+    r.forEach(v => { tr.insertCell().textContent = v; });
+  });
+}
+
+async function loadQuotas(engineers) {
+  const box = $('quotas');
+  box.innerHTML = '';
+  for (const e of engineers) {
+    const q = await getJson('/api/engineers/' + e.id + '/quota');
+    const pct = Math.min(100, q.usagePercentage);
+    const card = document.createElement('div');
+    card.className = 'quota';
+    const title = document.createElement('h3');
+    title.textContent = q.engineerName;
+    const team = document.createElement('small');
+    team.textContent = e.team;
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    const fill = document.createElement('div');
+    fill.style.width = pct + '%';
+    fill.style.background = statusColor(q.status);
+    bar.appendChild(fill);
+    const nums = document.createElement('div');
+    nums.textContent = fmt(q.consumedTokens) + ' / ' + fmt(q.monthlyLimit) + ' tokens (' + q.usagePercentage + ' %)';
+    const rest = document.createElement('small');
+    rest.textContent = 'Restant : ' + fmt(q.remainingTokens) + '  ';
+    const badge = document.createElement('span');
+    badge.className = 'badge';
+    badge.style.background = statusColor(q.status);
+    badge.textContent = q.status;
+    card.append(title, team, bar, nums, rest, badge);
+    box.appendChild(card);
+  }
+}
+
+async function loadAll() {
+  try {
+    const [engineers, models, usages] = await Promise.all([
+      getJson('/api/engineers'), getJson('/api/models'), getJson('/api/usages')
+    ]);
+
+    fillTable($('t-engineers'), ['ID', 'Nom', 'Equipe', 'Limite', 'Actif'],
+      engineers.map(e => [e.id, e.fullName, e.team, fmt(e.monthlyTokenLimit), e.active ? 'oui' : 'non']));
+    fillTable($('t-models'), ['ID', 'Fournisseur', 'Modele', 'Actif'],
+      models.map(m => [m.id, m.provider, m.modelName, m.active ? 'oui' : 'non']));
+    fillTable($('t-usages'), ['ID', 'Ingenieur', 'Modele', 'Entree', 'Sortie', 'Objet', 'Date'],
+      usages.slice().reverse().map(u => [u.id, u.engineerName, u.modelName,
+        fmt(u.inputTokens), fmt(u.outputTokens), u.purpose,
+        new Date(u.usedAt).toLocaleString('fr-FR')]));
+
+    const selE = $('f-engineer'), selM = $('f-model');
+    const keepE = selE.value, keepM = selM.value;
+    selE.innerHTML = ''; selM.innerHTML = '';
+    engineers.forEach(e => selE.add(new Option(e.fullName, e.id)));
+    models.forEach(m => selM.add(new Option(m.provider + ' - ' + m.modelName, m.id)));
+    if (keepE) selE.value = keepE;
+    if (keepM) selM.value = keepM;
+
+    await loadQuotas(engineers);
+  } catch (err) {
+    $('quotas').textContent = 'Erreur de chargement : ' + err.message;
+  }
+}
+
+$('usage-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const msg = $('f-msg');
+  msg.className = 'msg'; msg.textContent = '';
+  $('f-btn').disabled = true;
+  try {
+    const r = await fetch('/api/usages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        engineerId: Number($('f-engineer').value),
+        modelId: Number($('f-model').value),
+        inputTokens: Number($('f-in').value),
+        outputTokens: Number($('f-out').value),
+        purpose: $('f-purpose').value
+      })
+    });
+    const data = await r.json().catch(() => ({}));
+    if (r.ok) {
+      msg.className = 'msg ok';
+      msg.textContent = 'Enregistre (HTTP ' + r.status + ', id ' + data.id + ').';
+      await loadAll();
+    } else {
+      msg.className = 'msg err';
+      msg.textContent = 'Erreur HTTP ' + r.status + ' : ' + (data.error || 'requete refusee');
+    }
+  } catch (err) {
+    msg.className = 'msg err';
+    msg.textContent = 'Erreur reseau : ' + err.message;
+  } finally {
+    $('f-btn').disabled = false;
+  }
+});
+
+/* ---------- Chat ---------- */
+function addBubble(kind, text) {
+  const b = document.createElement('div');
+  b.className = 'bubble ' + kind;
+  b.textContent = text;
+  $('chat-log').appendChild(b);
+  $('chat-log').scrollTop = $('chat-log').scrollHeight;
+  return b;
+}
+
+function isEmptyAnswer(text) {
+  const t = (text || '').trim();
+  return !t || t === '<N/A>';
+}
+
+async function askComplete(question, cid, bubble) {
+  const r = await fetch('/api/ai/ask', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question, conversationId: cid })
+  });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const data = await r.json();
+  bubble.textContent = isEmptyAnswer(data.answer) ? FALLBACK : data.answer;
+}
+
+async function askStream(question, cid, bubble) {
+  const url = '/api/ai/stream?question=' + encodeURIComponent(question) +
+              '&conversationId=' + encodeURIComponent(cid);
+  const r = await fetch(url, { headers: { Accept: 'text/event-stream' } });
+  if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+  const reader = r.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  bubble.textContent = '';
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let idx;
+    while ((idx = buffer.indexOf('\n\n')) >= 0) {
+      const event = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 2);
+      const parts = [];
+      event.split('\n').forEach(line => {
+        if (line.startsWith('data:')) {
+          const v = line.slice(5);   // on garde les espaces : ils font partie du texte
+          parts.push(v);
+        }
+      });
+      if (parts.length) {
+        bubble.textContent += parts.join('\n');
+        $('chat-log').scrollTop = $('chat-log').scrollHeight;
+      }
+    }
+  }
+  if (isEmptyAnswer(bubble.textContent)) bubble.textContent = FALLBACK;
+}
+
+$('chat-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const q = $('c-input').value.trim();
+  if (!q) return;
+  const cid = $('c-id').value.trim() || ('web' + Date.now().toString(36));
+  $('c-id').value = cid;
+  $('c-input').value = '';
+  $('c-btn').disabled = true;
+  addBubble('user', q);
+  const bubble = addBubble('ai', '...');
+  try {
+    if ($('c-mode').value === 'stream') await askStream(q, cid, bubble);
+    else await askComplete(q, cid, bubble);
+  } catch (err) {
+    bubble.textContent = 'Erreur : ' + err.message;
+  } finally {
+    $('c-btn').disabled = false;
+    $('c-input').focus();
+    loadAll();   // met a jour les quotas si necessaire
+  }
+});
+
+$('c-new').addEventListener('click', () => {
+  $('c-id').value = 'web' + Date.now().toString(36);
+  $('chat-log').innerHTML = '';
+});
+
+// Un identifiant de conversation neuf a chaque chargement de la page
+$('c-id').value = 'web' + Date.now().toString(36);
+loadAll();
+</script>
+</body>
+</html>

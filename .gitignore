@@ -1,0 +1,21 @@
+# Build Maven
+target/
+**/target/
+
+# Eclipse
+.project
+.classpath
+.settings/
+bin/
+.metadata/
+
+# Système
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+*.iml
+
+# Logs
+*.log
